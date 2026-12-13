@@ -63,6 +63,9 @@ sealed class PointerOverlay : NativeWindow, IDisposable {
             shown = true;
         }
     }
+    public void MoveTo(Point p) {
+        if (shown) SetWindowPos(Handle, IntPtr.Zero, p.X - Anchor, p.Y - Anchor, 0, 0, 0x15);
+    }
     [DllImport("kernel32", EntryPoint="RtlMoveMemory")]
     static extern void CopyMemory(IntPtr to, IntPtr from, UIntPtr bytes);
     public void Hide() { if (shown) { ShowWindow(Handle, 0); shown = false; } }

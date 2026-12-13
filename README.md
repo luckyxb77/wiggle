@@ -29,7 +29,7 @@ Double-click the tray icon to preview the animation. Right-click for settings in
 | Temporarily disable shake detection | Pause detection |
 | Run quietly after signing in | Start at sign-in |
 
-Wiggle ignores dragging and quick one-way movements. It draws a temporary arrow even over text cursors. Your Windows pointer theme stays unchanged.
+Wiggle ignores dragging and quick one-way movements. While the animation is active, it temporarily replaces the standard Windows system cursors so only the enlarged arrow is visible. The current cursor scheme is reloaded when the animation ends or Wiggle exits. If Wiggle is interrupted, the next launch restores the scheme.
 
 ## Privacy and removal
 
