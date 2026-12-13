@@ -43,6 +43,9 @@ sealed class Wiggle : ApplicationContext {
     int threshold = 38, multiplier = 25;
     double dpi = 1;
     IntPtr monitor;
+    Point lastHookPoint;
+    long lastHookMove;
+    double motionIntensity;
     [StructLayout(LayoutKind.Sequential)]
     struct CursorState { public int size, flags; public IntPtr cursor; public Point point; }
     [DllImport("user32")] static extern bool GetCursorInfo(ref CursorState cursor);
@@ -151,6 +154,9 @@ sealed class Wiggle : ApplicationContext {
     }
     void Begin(long now) { if (began < 0 || now > holdUntil) began = now; holdUntil = now + 680; }
     static double Ease(double x) { x = Math.Max(0, Math.Min(1, x)); return x*x*(3-2*x); }
+    static double ScaleForMotion(double amount, double intensity, int multiplier) {
+        return 1 + (multiplier/10.0-1)*amount*(0.55+0.45*Math.Max(0, Math.Min(1, intensity)));
+    }
     void Tick() {
         var now = clock.ElapsedMilliseconds;
         if (preview.WaitOne(0)) Begin(now);
@@ -172,7 +178,7 @@ sealed class Wiggle : ApplicationContext {
             if (began + 150 < now && now < holdUntil && (Math.Abs(last.X-p.X) + Math.Abs(last.Y-p.Y)) >= 6)
                 holdUntil = Math.Min(began + 2400, now + 480);
             var amount = Ease((now-began)/150.0) * (1-Ease((now-holdUntil)/230.0));
-            overlay.Render(p, 1 + (multiplier/10.0-1)*amount, 255, dpi);
+            overlay.Render(p, ScaleForMotion(amount, motionIntensity, multiplier), 255, dpi);
             if (!systemCursorsReplaced && !ReplaceSystemCursors()) {
                 began = -1;
                 overlay.Hide();
@@ -189,6 +195,19 @@ sealed class Wiggle : ApplicationContext {
             dpi = GetDpiForMonitor(monitor, 0, out x, out y) == 0 ? Math.Max(1, Math.Min(2.4, x / 96.0)) : 1;
         }
     }
+    void TrackMotion(Point p, long now) {
+        if (lastHookMove != 0) {
+            long elapsed = Math.Max(1, now - lastHookMove);
+            double dx = (p.X - lastHookPoint.X) / dpi;
+            double dy = (p.Y - lastHookPoint.Y) / dpi;
+            double speed = Math.Sqrt(dx*dx + dy*dy) * 1000.0 / elapsed;
+            double sample = Math.Max(0, Math.Min(1, (speed - 350) / 1450.0));
+            double decay = Math.Exp(-elapsed / 220.0);
+            motionIntensity = Math.Max(sample, motionIntensity * decay);
+        }
+        lastHookPoint = p;
+        lastHookMove = now;
+    }
     IntPtr OnMouseHook(int code, IntPtr message, IntPtr data) {
         if (code >= 0 && message.ToInt32() == WM_MOUSEMOVE) {
             var move = (MouseHookData)Marshal.PtrToStructure(data, typeof(MouseHookData));
@@ -196,6 +215,7 @@ sealed class Wiggle : ApplicationContext {
                 GetAsyncKeyState(5) < 0 || GetAsyncKeyState(6) < 0;
             UpdateMonitorDpi(move.point);
             long now = clock.ElapsedMilliseconds;
+            TrackMotion(move.point, now);
             if (gesture.Feed(move.point, now, pressed || paused, (int)(threshold*dpi))) Begin(now);
             if (systemCursorsReplaced) overlay.MoveTo(move.point);
         }
@@ -220,6 +240,8 @@ sealed class Wiggle : ApplicationContext {
         return 0;
     }
     static int SelfTest() {
+        if (!(ScaleForMotion(1, 0, 25) < ScaleForMotion(1, 0.5, 25) && ScaleForMotion(1, 0.5, 25) < ScaleForMotion(1, 1, 25))) return 8;
+        if (Math.Abs(ScaleForMotion(1, 1, 25) - 2.5) > 0.001) return 9;
         if (!Run(new[] {0, 50, 0, 50, 0}, 70, false, false)) return 1;
         if (!Run(new[] {0, 50, 0, 50, 0}, 70, false, true)) return 2;
         if (Run(new[] {0, 50, 100, 150, 200}, 70, false, false)) return 3;
