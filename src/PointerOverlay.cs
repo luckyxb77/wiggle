@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 sealed class PointerOverlay : NativeWindow, IDisposable {
-    const int Size = 224, Anchor = 16;
+    const int Size = 400, Anchor = 16;
     readonly Bitmap image = new Bitmap(Size, Size, PixelFormat.Format32bppPArgb);
     readonly IntPtr dc, dib, bits, old;
     bool shown;
@@ -34,7 +34,7 @@ sealed class PointerOverlay : NativeWindow, IDisposable {
         if (dc == IntPtr.Zero || dib == IntPtr.Zero) { Dispose(); throw new InvalidOperationException("Overlay surface unavailable."); }
         old = SelectObject(dc, dib);
     }
-    public void Render(Point p, double scale, byte opacity, double dpiScale) {
+    public void Render(Point p, double scale, byte opacity, double dpiScale, int style) {
         using (var g = Graphics.FromImage(image)) {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -43,7 +43,17 @@ sealed class PointerOverlay : NativeWindow, IDisposable {
             g.ScaleTransform(s, s);
             PointF[] outline = { new PointF(0,0), new PointF(0,24), new PointF(6,18), new PointF(10,26),
                 new PointF(14,24), new PointF(10,16), new PointF(19,16) };
-            using (var outer = new Pen(Color.FromArgb(225, 21, 213, 204), 4.5f) { LineJoin = LineJoin.Round })
+            if (style == 2) {
+                float pulse = 7 + (float)(2 * Math.Sin(Environment.TickCount / 100.0));
+                using (var ring = new Pen(Color.FromArgb(180, 0, 220, 255), 1.4f) { LineJoin = LineJoin.Round })
+                    g.DrawEllipse(ring, 10 - pulse, 10 - pulse, pulse * 2, pulse * 2);
+            }
+            Color accent = style == 1 ? Color.FromArgb(0, 235, 255) : style == 2 ? Color.FromArgb(255, 78, 210) : Color.FromArgb(21, 213, 204);
+            if (style == 1) {
+                using (var glow = new Pen(Color.FromArgb(55, accent), 10f) { LineJoin = LineJoin.Round }) g.DrawPolygon(glow, outline);
+                using (var glow = new Pen(Color.FromArgb(115, accent), 6f) { LineJoin = LineJoin.Round }) g.DrawPolygon(glow, outline);
+            }
+            using (var outer = new Pen(Color.FromArgb(225, accent), 4.5f) { LineJoin = LineJoin.Round })
             using (var inner = new Pen(Color.FromArgb(24, 31, 39), 1.8f) { LineJoin = LineJoin.Round }) {
                 g.DrawPolygon(outer, outline);
                 g.FillPolygon(Brushes.White, outline);

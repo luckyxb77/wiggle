@@ -25,7 +25,8 @@ Double-click the tray icon to preview the animation. Right-click for settings in
 | --- | --- |
 | Trigger with smaller wrist movements | Sensitivity → High |
 | Reduce unwanted triggers | Sensitivity → Low |
-| Adjust the arrow size | Magnification → 2×, 2.5× (default) or 3× |
+| Adjust the arrow size | Magnification → 2×, 2.5×, 3× (default), 4× or 5× |
+| Change the pointer look | Pointer style → Bold arrow, Neon glow or Pulse ring |
 | Temporarily disable shake detection | Pause detection |
 | Run quietly after signing in | Start at sign-in |
 

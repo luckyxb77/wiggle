@@ -40,7 +40,7 @@ sealed class Wiggle : ApplicationContext {
     bool systemCursorsReplaced;
     Point last;
     long began = -1, holdUntil;
-    int threshold = 38, multiplier = 25;
+    int threshold = 38, multiplier = 30, pointerStyle;
     double dpi = 1;
     IntPtr monitor;
     Point lastHookPoint;
@@ -66,7 +66,8 @@ sealed class Wiggle : ApplicationContext {
         pause.CheckedChanged += delegate { paused = pause.Checked; began = -1; HideOverlayAndRestoreCursor(); };
         menu.Items.Add(pause);
         AddOptions(menu, T("Sensitivity", "甩动灵敏度"), new[] {T("High", "灵敏"), T("Normal", "标准"), T("Low", "稳健")}, new[] {25, 38, 56}, delegate { return threshold; }, delegate(int v) { threshold = v; SaveSettings(); });
-        AddOptions(menu, T("Magnification", "放大倍率"), new[] {"2×", "2.5×", "3×"}, new[] {20, 25, 30}, delegate { return multiplier; }, delegate(int v) { multiplier = v; SaveSettings(); });
+        AddOptions(menu, T("Magnification", "放大倍率"), new[] {"2×", "2.5×", "3×", "4×", "5×"}, new[] {20, 25, 30, 40, 50}, delegate { return multiplier; }, delegate(int v) { multiplier = v; SaveSettings(); });
+        AddOptions(menu, T("Pointer style", "指针样式"), new[] {T("Bold arrow", "醒目箭头"), T("Neon glow", "霓虹光效"), T("Pulse ring", "脉冲光环")}, new[] {0, 1, 2}, delegate { return pointerStyle; }, delegate(int v) { pointerStyle = v; SaveSettings(); });
         var startup = new ToolStripMenuItem(T("Start at sign-in", "登录 Windows 时启动"));
         startup.Click += delegate {
             try {
@@ -113,14 +114,16 @@ sealed class Wiggle : ApplicationContext {
         try {
             var lines = File.ReadAllLines(Settings);
             int a, b;
-            if (lines.Length == 2 && int.TryParse(lines[0], out a) && int.TryParse(lines[1], out b)) {
+            int c;
+            if (lines.Length >= 2 && int.TryParse(lines[0], out a) && int.TryParse(lines[1], out b)) {
                 if (a == 25 || a == 38 || a == 56) threshold = a;
-                if (b == 20 || b == 25 || b == 30) multiplier = b;
+                if (b == 20 || b == 25 || b == 30 || b == 40 || b == 50) multiplier = b;
+                if (lines.Length >= 3 && int.TryParse(lines[2], out c) && c >= 0 && c <= 2) pointerStyle = c;
             }
         } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
     void SaveSettings() {
-        try { Directory.CreateDirectory(Folder); File.WriteAllLines(Settings, new[] {threshold.ToString(), multiplier.ToString()}); }
+        try { Directory.CreateDirectory(Folder); File.WriteAllLines(Settings, new[] {threshold.ToString(), multiplier.ToString(), pointerStyle.ToString()}); }
         catch (Exception ex) { MessageBox.Show(T("Could not save settings.\n", "无法保存设置。\n") + ex.Message, Name); }
     }
     static bool RestoreSystemCursorScheme() {
@@ -178,7 +181,7 @@ sealed class Wiggle : ApplicationContext {
             if (began + 150 < now && now < holdUntil && (Math.Abs(last.X-p.X) + Math.Abs(last.Y-p.Y)) >= 6)
                 holdUntil = Math.Min(began + 2400, now + 480);
             var amount = Ease((now-began)/150.0) * (1-Ease((now-holdUntil)/230.0));
-            overlay.Render(p, ScaleForMotion(amount, motionIntensity, multiplier), 255, dpi);
+            overlay.Render(p, ScaleForMotion(amount, motionIntensity, multiplier), 255, dpi, pointerStyle);
             if (!systemCursorsReplaced && !ReplaceSystemCursors()) {
                 began = -1;
                 overlay.Hide();
@@ -242,6 +245,8 @@ sealed class Wiggle : ApplicationContext {
     static int SelfTest() {
         if (!(ScaleForMotion(1, 0, 25) < ScaleForMotion(1, 0.5, 25) && ScaleForMotion(1, 0.5, 25) < ScaleForMotion(1, 1, 25))) return 8;
         if (Math.Abs(ScaleForMotion(1, 1, 25) - 2.5) > 0.001) return 9;
+        if (Math.Abs(ScaleForMotion(1, 1, 40) - 4.0) > 0.001) return 10;
+        if (Math.Abs(ScaleForMotion(1, 1, 50) - 5.0) > 0.001) return 11;
         if (!Run(new[] {0, 50, 0, 50, 0}, 70, false, false)) return 1;
         if (!Run(new[] {0, 50, 0, 50, 0}, 70, false, true)) return 2;
         if (Run(new[] {0, 50, 100, 150, 200}, 70, false, false)) return 3;
