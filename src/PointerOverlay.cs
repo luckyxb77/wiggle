@@ -6,10 +6,13 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 sealed class PointerOverlay : NativeWindow, IDisposable {
-    const int Size = 400, Anchor = 16;
+    const int Size = 832, Margin = 16;
+    static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    const uint SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040;
     readonly Bitmap image = new Bitmap(Size, Size, PixelFormat.Format32bppPArgb);
     readonly IntPtr dc, dib, bits, old;
     bool shown;
+    int anchorX = Margin, anchorY = Margin;
     [StructLayout(LayoutKind.Sequential)]
     struct Header { public int size, width, height; public short planes, depth; public int compression, bytes, x, y, used, important; }
     [StructLayout(LayoutKind.Sequential, Pack=1)]
@@ -34,13 +37,35 @@ sealed class PointerOverlay : NativeWindow, IDisposable {
         if (dc == IntPtr.Zero || dib == IntPtr.Zero) { Dispose(); throw new InvalidOperationException("Overlay surface unavailable."); }
         old = SelectObject(dc, dib);
     }
-    public void Render(Point p, double scale, byte opacity, double dpiScale, int style) {
+    public static bool ShouldFlip(int roomBefore, int roomAfter, int extent, int margin, bool enabled) {
+        if (!enabled) return false;
+        int required = extent + margin;
+        if (roomAfter >= required) return false;
+        return roomBefore >= required || roomBefore > roomAfter;
+    }
+    public void Render(Point p, double scale, byte opacity, double dpiScale, int style, Rectangle monitorBounds, bool edgeFlipEnabled) {
+        double magnitude = scale * dpiScale;
+        int extentX = (int)Math.Ceiling(25 * magnitude), extentY = (int)Math.Ceiling(32 * magnitude);
+        bool flipX = ShouldFlip(p.X-monitorBounds.Left, monitorBounds.Right-p.X, extentX, Margin, edgeFlipEnabled);
+        bool flipY = ShouldFlip(p.Y-monitorBounds.Top, monitorBounds.Bottom-p.Y, extentY, Margin, edgeFlipEnabled);
+        int roomX = Math.Max(0, (flipX ? p.X-monitorBounds.Left : monitorBounds.Right-p.X) - Margin);
+        int roomY = Math.Max(0, (flipY ? p.Y-monitorBounds.Top : monitorBounds.Bottom-p.Y) - Margin);
+        double fit = edgeFlipEnabled ? Math.Min(1, Math.Min(roomX/(double)Math.Max(1, extentX), roomY/(double)Math.Max(1, extentY))) : 1;
+        magnitude *= fit;
+        if (magnitude <= 0) return;
+        extentX = (int)Math.Ceiling(25 * magnitude);
+        extentY = (int)Math.Ceiling(32 * magnitude);
+        anchorX = Margin + (flipX ? extentX : 0);
+        anchorY = Margin + (flipY ? extentY : 0);
+        int renderWidth = extentX + Margin * 2, renderHeight = extentY + Margin * 2;
+        var rect = new Rectangle(0, 0, renderWidth, renderHeight);
         using (var g = Graphics.FromImage(image)) {
+            g.SetClip(rect);
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TranslateTransform(Anchor, Anchor);
-            float s = (float)(scale * dpiScale);
-            g.ScaleTransform(s, s);
+            float s = (float)magnitude;
+            using (var transform = new Matrix(flipX ? -s : s, 0, 0, flipY ? -s : s, anchorX, anchorY))
+                g.Transform = transform;
             PointF[] outline = { new PointF(0,0), new PointF(0,24), new PointF(6,18), new PointF(10,26),
                 new PointF(14,24), new PointF(10,16), new PointF(19,16) };
             if (style == 2) {
@@ -60,21 +85,25 @@ sealed class PointerOverlay : NativeWindow, IDisposable {
                 g.DrawPolygon(inner, outline);
             }
         }
-        var rect = new Rectangle(0, 0, Size, Size);
         var data = image.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-        try { CopyMemory(bits, data.Scan0, (UIntPtr)(Size * Size * 4)); }
+        try {
+            int rowBytes = renderWidth * 4;
+            for (int y=0; y<renderHeight; y++)
+                CopyMemory(IntPtr.Add(bits, y*Size*4), IntPtr.Add(data.Scan0, y*data.Stride), (UIntPtr)rowBytes);
+        }
         finally { image.UnlockBits(data); }
-        var destination = new Point(p.X - Anchor, p.Y - Anchor);
+        var destination = new Point(p.X - anchorX, p.Y - anchorY);
         var origin = Point.Empty;
-        var dimensions = new Size(Size, Size);
+        var dimensions = new Size(renderWidth, renderHeight);
         var blend = new Blend { opacity = opacity, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref destination, ref dimensions, dc, ref origin, 0, ref blend, 2) && !shown) {
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x53);
+        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref destination, ref dimensions, dc, ref origin, 0, ref blend, 2)) {
+            // Reassert topmost on every frame. MoveTo must never demote this window.
+            SetWindowPos(Handle, HWND_TOPMOST, destination.X, destination.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             shown = true;
         }
     }
     public void MoveTo(Point p) {
-        if (shown) SetWindowPos(Handle, IntPtr.Zero, p.X - Anchor, p.Y - Anchor, 0, 0, 0x15);
+        if (shown) SetWindowPos(Handle, HWND_TOPMOST, p.X - anchorX, p.Y - anchorY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
     [DllImport("kernel32", EntryPoint="RtlMoveMemory")]
     static extern void CopyMemory(IntPtr to, IntPtr from, UIntPtr bytes);
